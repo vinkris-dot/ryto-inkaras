@@ -1,5 +1,5 @@
 // Paprastas service worker — kad programėlė veiktų ir be interneto.
-var CACHE = 'sargybinis-v1';
+var CACHE = 'sargybinis-v2';
 var ASSETS = [
   './',
   './index.html',
