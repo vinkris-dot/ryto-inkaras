@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Sargybinis ir savaitgalis</title>
+
+<!-- PWA / iOS pridėjimas į pradžios ekraną -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Ryto inkaras">
+<meta name="theme-color" content="#e7e3da">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;500;600;700&family=Patrick+Hand&display=swap" rel="stylesheet">
+
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #e7e3da;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    font-family: 'Patrick Hand', cursive;
+    color: #1b1a17;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  .scroll-area::-webkit-scrollbar { width: 0; height: 0; }
+  textarea { font-family: 'Patrick Hand', cursive; }
+  textarea::placeholder { color: #b7b3a9; }
+  button { font-family: 'Patrick Hand', cursive; }
+
+  .shell {
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: #e7e3da;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+  }
+  .frame {
+    width: 100%;
+    max-width: 430px;
+    min-height: 100vh;
+    min-height: 100dvh;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: #ffffff;
+    border-left: 1px solid rgba(27,26,23,0.08);
+    border-right: 1px solid rgba(27,26,23,0.08);
+    box-shadow: 0 0 50px -22px rgba(27,26,23,0.4);
+  }
+  .scroll-area { flex: 1; overflow-y: auto; padding: 0 26px 122px; -webkit-overflow-scrolling: touch; }
+
+  .tab-btn:hover-action { }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="frame">
+    <div class="scroll-area" id="scroll"></div>
+
+    <!-- bottom tab bar -->
+    <nav style="position: sticky; bottom: 0; left: 0; right: 0; background: rgba(255,255,255,0.95); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-top: 1px solid rgba(27,26,23,0.13); display: flex; padding: 9px 26px calc(13px + env(safe-area-inset-bottom)); gap: 8px;">
+      <button id="navToday" style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; background: transparent; border: none; cursor: pointer; padding: 6px 0; min-height: 52px;">
+        <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+          <path d="M14 3 C20 3 24 8 24 14 C24 21 19 25 13.5 25 C8 25 4 20 4 14 C4 8 8 3 14 3 Z" fill="none" class="navTodayStroke" stroke-width="1.5"></path>
+          <circle cx="10.5" cy="13" r="2.2" fill="none" class="navTodayStroke" stroke-width="1.3"></circle>
+          <circle cx="17.5" cy="13" r="2.2" fill="none" class="navTodayStroke" stroke-width="1.3"></circle>
+          <path d="M14 15 C13.6 18 13 19.5 14.5 20.5" fill="none" class="navTodayStroke" stroke-width="1.2" stroke-linecap="round"></path>
+        </svg>
+        <span class="navTodayText" style="font-size: 13px; letter-spacing: 0.03em;">Šiandien</span>
+      </button>
+      <button id="navWeek" style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; background: transparent; border: none; cursor: pointer; padding: 6px 0; min-height: 52px;">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+          <rect x="3.5" y="4.5" width="17" height="15" rx="1" class="navWeekStroke" stroke-width="1.5"></rect>
+          <path d="M3.5 9.2 H20.5 M9 9.2 V19.5 M14.8 9.2 V19.5" class="navWeekStroke" stroke-width="1.1"></path>
+        </svg>
+        <span class="navWeekText" style="font-size: 13px; letter-spacing: 0.03em;">Savaitė</span>
+      </button>
+    </nav>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---- props (iš originalaus dizaino numatytieji) ----
+  var PROPS = {
+    breathTempo: '4·7·8',     // '4·7·8' | '4·4·8' | '5·5·5'
+    autoBreath: true,
+    anchorMode: 'Kasdien'      // 'Kasdien' | 'Atsitiktinis'
+  };
+
+  var DEFS = [
+    { id: 'kvep', group: 'Rytas', lt: 'Lėtas kvėpavimas', body: 'Bent vienas ratas pagal metodiką. Įjungi stabdį prieš įvažiuodama į dieną.', tag: 'kūnas' },
+    { id: 'afirm', group: 'Rytas', lt: 'Šios dienos afirmacija', body: 'Pakartok afirmaciją tris kartus, lėtai. Priminimas, kas tiesa.', tag: 'ramybė' },
+    { id: 'judesys', group: 'Diena', lt: 'Judėjimas', body: 'Bent 20 min. Kūnas iškrauna įtampą ir tyliai jaunėja.', tag: 'kūnas' },
+    { id: 'maistas', group: 'Diena', lt: 'Vanduo ir maistas be skubos', body: 'Valgyk lėtai, gerk vandenį. Lengvumas prasideda nuo to, ką duodi kūnui.', tag: 'kūnas' },
+    { id: 'langas', group: 'Diena', lt: 'Bylos langas su riba', body: 'Byla gauna savo langą. Kai langas užsidaro — failas užsidaro iš tikrųjų.', tag: 'ramybė' },
+    { id: 'augimas', group: 'Diena', lt: 'Vienas žingsnis link turto', body: '', tag: 'augimas' },
+    { id: 'kartu', group: 'Vakaras', lt: 'Penkios minutės su artimu', body: 'Be telefono, be darbotvarkės. Raminamės per žmones, ne per mintis.', tag: 'ramybė' },
+    { id: 'uzdarymas', group: 'Vakaras', lt: 'Vakaro uždarymas', body: 'Failas užsidaro, pečiai žemyn. Diena baigta — sargybinis gali atsisėsti.', tag: 'ramybė' }
+  ];
+
+  var AFFIRMATIONS = [
+    'Aš esu saugi šią akimirką, ir iš saugumo gimsta visa kita.',
+    'Aš lengvėju kūnu ir mintimis — be kovos, su lengvumu.',
+    'Aš leidžiu sau būti sveikesnė kasdien, po vieną tylų pasirinkimą.',
+    'Pinigai ateina pas mane lengvai, nes vertę kuriu ramiai.',
+    'Aš esu turtinga laiku, sveikata ir žmonėmis — ir to vis daugiau.',
+    'Aš pasitikiu savimi; mano kūnas moka nurimti, ir aš jam leidžiu.',
+    'Aš renkuosi paprastumą — mažiau triukšmo, daugiau manęs.',
+    'Aš jaunėju, nes mažiau nešu ir daugiau kvėpuoju.',
+    'Aš esu rami architektė savo dienos — statau ją sau.',
+    'Aš nusipelnau lengvumo dabar, ne po pergalės.',
+    'Mano kūnas yra mano namai, ir aš juos myliu kasdien.',
+    'Aš laiminga be priežasties — tai mano pasirinkimas šįryt.',
+    'Aš pritraukiu gausą, nes esu jos verta jau dabar.',
+    'Kiekvienas įkvėpimas grąžina mane į ramybę ir jėgą.'
+  ];
+
+  var WEALTH = [
+    'Parašyk vieną žinutę klientui ar partneriui, kurią atidėliojai.',
+    'Atidėk 10% nuo šiandienos pajamų — nesvarbu, kokia suma.',
+    'Pasiūlyk slow.space vienam naujam žmogui.',
+    'Peržiūrėk vieną prenumeratą ar išlaidą — atsisakyk nereikalingos.',
+    'Užrašyk vieną kainą, kurią seniai norėjai pakelti — ir pakelk.',
+    'Išrašyk arba primink vieną neapmokėtą sąskaitą.',
+    'Skirk 15 min idėjai, kuri neša pajamas, ne tik darbams.',
+    'Susisiek su vienu žmogumi, kuris gali atverti duris.',
+    'Parašyk vieną pasiūlymą, kurį vis atidėdavai.',
+    'Užbaik vieną pradėtą darbą, kuris laukia apmokėjimo.',
+    'Užsirašyk skaičių: kiek nori uždirbti šį mėnesį.',
+    'Padaryk vieną nuotrauką ar įrašą slow.space turiniui.',
+    'Viena minutė aiškumo: peržiūrėk vakar dienos išlaidas.',
+    'Pasimokyk 15 min apie investavimą ar pinigų srautą.'
+  ];
+
+  var REFL_PROMPTS = [
+    'Kokią vieną emociją šiandien paleidi?',
+    'Kas spaudė krūtinę? Parašyk ir paleisk.',
+    'Ką nešiesi, ko tau nebereikia?',
+    'Už ką šiandien esi dėkinga?',
+    'Kokia mintis sukosi ratu? Paleisk ją.',
+    'Kas šiandien pavyko, nors ir mažas dalykas?',
+    'Ką pasakytum sau vakare su švelnumu?'
+  ];
+
+  var INTENTIONS = [
+    'Ritmas. Tie patys rytai ir vakarai — kūnui tai pamatas po kojomis.',
+    'Riba. Byla gauna langą; už lango — tavo gyvenimas.',
+    'Žmonės. Šią savaitę raminkis per artimus, ne per mintis.',
+    'Kūnas pirma. Judėjimas ir miegas — investicija, kuri grįžta sveikata.'
+  ];
+
+  // ---- būsena ----
+  var tempo = parseTempo(PROPS.breathTempo);
+  var state = {
+    tab: 'today',
+    done: loadDone(dayKey(new Date())),
+    playing: false,
+    phase: 'Įkvėpk',
+    count: tempo[0],
+    reflectionReleased: loadRefl(dayKey(new Date())).released
+  };
+  var raf = null, t0 = 0;
+
+  // ---- helperiai ----
+  function parseTempo(s) {
+    var parts = String(s || '4·7·8').split('·').map(function (n) { return parseInt(n, 10); }).filter(function (n) { return !isNaN(n); });
+    return parts.length === 3 ? parts : [4, 7, 8];
+  }
+  function dayKey(d) { return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  function loadDone(key) { try { return JSON.parse(localStorage.getItem('sw-sig-' + key) || '[]'); } catch (e) { return []; } }
+  function saveDone(arr) { try { localStorage.setItem('sw-sig-' + dayKey(new Date()), JSON.stringify(arr)); } catch (e) {} }
+  function loadRefl(key) { try { return JSON.parse(localStorage.getItem('sw-refl-' + key) || '{"text":"","released":false}'); } catch (e) { return { text: '', released: false }; } }
+  function saveRefl(obj) { try { localStorage.setItem('sw-refl-' + dayKey(new Date()), JSON.stringify(obj)); } catch (e) {} }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function mondayOf(d) {
+    var x = new Date(d);
+    var day = (x.getDay() + 6) % 7;
+    x.setDate(x.getDate() - day);
+    x.setHours(0, 0, 0, 0);
+    return x;
+  }
+  function ease(p) { return p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; }
+
+  // ---- kvėpavimo animacija ----
+  function start() {
+    if (raf) return;
+    t0 = performance.now();
+    state.playing = true;
+    syncPlayLabel();
+    loop();
+  }
+  function stop() {
+    if (raf) { cancelAnimationFrame(raf); raf = null; }
+    if (state.playing) { state.playing = false; syncPlayLabel(); }
+  }
+  function loop() {
+    raf = requestAnimationFrame(loop);
+    var ti = tempo[0], th = tempo[1], te = tempo[2];
+    var cyc = ti + th + te;
+    var t = ((performance.now() - t0) / 1000) % cyc;
+    var scale, phase, remaining;
+    if (t < ti) { phase = 'Įkvėpk'; scale = 0.5 + 0.5 * ease(t / ti); remaining = ti - t; }
+    else if (t < ti + th) { phase = 'Užlaikyk'; scale = 1; remaining = ti + th - t; }
+    else { phase = 'Iškvėpk'; scale = 1 - 0.5 * ease((t - ti - th) / te); remaining = cyc - t; }
+    var el = document.getElementById('circleRef');
+    if (el) el.style.transform = 'scale(' + scale.toFixed(3) + ')';
+    var count = Math.max(1, Math.ceil(remaining));
+    if (phase !== state.phase || count !== state.count) {
+      state.phase = phase; state.count = count;
+      var pe = document.getElementById('phaseRef');
+      var ce = document.getElementById('countRef');
+      if (pe) pe.textContent = phase;
+      if (ce) ce.textContent = count;
+    }
+  }
+  function syncPlayLabel() {
+    var b = document.getElementById('playBtn');
+    if (b) b.textContent = state.playing ? 'pauzė' : 'kvėpuoti';
+  }
+
+  // ---- signalai ----
+  function toggleSig(id) {
+    var cur = state.done.slice();
+    var i = cur.indexOf(id);
+    if (i >= 0) cur.splice(i, 1); else cur.push(id);
+    saveDone(cur);
+    state.done = cur;
+    render();
+  }
+
+  function onReflInput(v) {
+    var cur = loadRefl(dayKey(new Date()));
+    cur.text = v;
+    saveRefl(cur);
+  }
+  function release() {
+    var ta = document.getElementById('reflRef');
+    var v = ta ? ta.value : '';
+    saveRefl({ text: v, released: true });
+    state.reflectionReleased = true;
+    render();
+  }
+
+  // ---- skaičiavimai ----
+  function compute() {
+    var now = new Date();
+    var wd = ['Sekmadienis', 'Pirmadienis', 'Antradienis', 'Trečiadienis', 'Ketvirtadienis', 'Penktadienis', 'Šeštadienis'][now.getDay()];
+    var dateLine = wd + ' · ' + now.getFullYear() + ' ' + pad(now.getMonth() + 1) + ' ' + pad(now.getDate());
+    var h = now.getHours();
+    var greeting = h < 12 ? 'Labas rytas.' : (h < 18 ? 'Laba diena.' : 'Labas vakaras.');
+    var start0 = new Date(now.getFullYear(), 0, 0);
+    var doy = Math.floor((now - start0) / 86400000);
+
+    var affirmation = PROPS.anchorMode === 'Atsitiktinis'
+      ? AFFIRMATIONS[Math.floor(Math.random() * AFFIRMATIONS.length)]
+      : AFFIRMATIONS[doy % AFFIRMATIONS.length];
+    var wealthTask = WEALTH[doy % WEALTH.length];
+    var reflectionPrompt = REFL_PROMPTS[doy % REFL_PROMPTS.length];
+
+    var done = state.done;
+    var groupOrder = ['Rytas', 'Diena', 'Vakaras'];
+    var groups = groupOrder.map(function (label) {
+      return {
+        label: label,
+        items: DEFS.filter(function (d) { return d.group === label; }).map(function (d) {
+          var on = done.indexOf(d.id) >= 0;
+          return {
+            id: d.id, lt: d.lt, tag: d.tag,
+            body: d.id === 'augimas' ? wealthTask : d.body,
+            check: on ? '✓' : '',
+            boxBg: on ? '#1b1a17' : '#ffffff'
+          };
+        })
+      };
+    });
+    var total = DEFS.length;
+    var cnt = done.length;
+    var pct = Math.round((cnt / total) * 100);
+    var progressText = cnt === 0 ? 'Pradėk nuo vieno signalo.' : (cnt === total ? 'Visa diena pažymėta. Gražu.' : cnt + ' iš ' + total + ' signalų');
+
+    var monday = mondayOf(now);
+    var dayNames = ['Pr', 'An', 'Tr', 'Kt', 'Pn', 'Št', 'Sk'];
+    var todayKey = dayKey(now);
+    var weekTotal = 0;
+    var weekDays = [];
+    for (var i = 0; i < 7; i++) {
+      var d = new Date(monday);
+      d.setDate(monday.getDate() + i);
+      var key = dayKey(d);
+      var dn = loadDone(key);
+      weekTotal += dn.length;
+      var isToday = key === todayKey;
+      var isFuture = d > now && !isToday;
+      var dots = DEFS.map(function (def) { return { color: dn.indexOf(def.id) >= 0 ? '#1b1a17' : '#ffffff' }; });
+      weekDays.push({
+        name: dayNames[i],
+        date: pad(d.getMonth() + 1) + '/' + pad(d.getDate()),
+        dots: dots,
+        countLabel: isFuture ? '·' : dn.length + '/' + total,
+        bg: isToday ? '#f5f4f0' : 'transparent',
+        nameColor: isToday ? '#1b1a17' : '#7a766c',
+        countColor: dn.length === total ? '#1b1a17' : '#a4a096'
+      });
+    }
+    var streak = 0;
+    for (var j = 0; j < 28; j++) {
+      var dd = new Date(now); dd.setDate(now.getDate() - j);
+      var dnn = loadDone(dayKey(dd));
+      if (dnn.length > 0) streak++;
+      else if (j > 0) break;
+    }
+
+    var weekNo = Math.floor(doy / 7);
+    var weekIntention = INTENTIONS[weekNo % INTENTIONS.length];
+    var weekClosing = weekTotal === 0
+      ? 'Tuščia savaitė nėra pralaimėjimas. Tai švarus lapas. Pažymėk vieną signalą šiandien.'
+      : 'Kiekvienas taškas — įrodymas kūnui, kad šią akimirką saugu. Iš tų taškų ir gimsta lengvumas.';
+    var mk = function (x) { return pad(x.getMonth() + 1) + '/' + pad(x.getDate()); };
+    var sun = new Date(monday); sun.setDate(monday.getDate() + 6);
+    var weekRange = mk(monday) + ' – ' + mk(sun);
+
+    var reflToday = loadRefl(todayKey);
+
+    return {
+      dateLine: dateLine, greeting: greeting, affirmation: affirmation,
+      patternLabel: tempo.join(' · ') + ' s',
+      playLabel: state.playing ? 'pauzė' : 'kvėpuoti',
+      groups: groups, progressText: progressText, progressPct: pct + '%', pct: pct,
+      reflectionPrompt: reflectionPrompt, reflDefault: reflToday.text,
+      weekDays: weekDays, weekTotal: weekTotal, streakDays: streak,
+      weekIntention: weekIntention, weekClosing: weekClosing, weekRange: weekRange
+    };
+  }
+
+  // ---- atvaizdavimas ----
+  function todayHTML(v) {
+    var groupsHTML = v.groups.map(function (g) {
+      var items = g.items.map(function (s) {
+        var tagPart = '<span style="font-size: 12.5px; color: #a4a096;">· ' + esc(s.tag) + '</span>';
+        var bodyPart = s.body ? '<span style="font-size: 15.5px; line-height: 1.4; color: #7a766c; text-wrap: pretty;">' + esc(s.body) + '</span>' : '';
+        return '<button data-sig="' + s.id + '" style="display: flex; align-items: flex-start; gap: 15px; text-align: left; width: 100%; background: transparent; border: none; border-bottom: 1px solid rgba(27,26,23,0.1); padding: 15px 2px; cursor: pointer; min-height: 56px;">' +
+            '<span style="flex: none; width: 27px; height: 27px; border: 1.5px solid #1b1a17; border-radius: 50%; background: ' + s.boxBg + '; display: flex; align-items: center; justify-content: center; color: #ffffff; font-size: 17px; line-height: 1; margin-top: 1px;">' + s.check + '</span>' +
+            '<span style="display: flex; flex-direction: column; gap: 1px;">' +
+              '<span style="display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap;">' +
+                '<span style="font-size: 20px; color: #1b1a17; line-height: 1.15;">' + esc(s.lt) + '</span>' + tagPart +
+              '</span>' + bodyPart +
+            '</span>' +
+          '</button>';
+      }).join('');
+      return '<section style="display: flex; flex-direction: column; gap: 2px;">' +
+          '<div style="font-size: 14px; letter-spacing: 0.04em; color: #8d897e; display: flex; align-items: center; gap: 12px; margin-bottom: 6px;">' +
+            '<span>' + esc(g.label) + '</span><span style="flex: 1; height: 1px; background: rgba(27,26,23,0.16);"></span>' +
+          '</div>' + items +
+        '</section>';
+    }).join('');
+
+    var reflFeedback = state.reflectionReleased
+      ? '<div style="display: flex; align-items: center; gap: 9px; color: #6f6c64; font-size: 16px;">' +
+          '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" style="flex: none;"><path d="M4 13 l5 5 L20 6" stroke="#1b1a17" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>' +
+          '<span>paleista. krūtinė laisvesnė.</span></div>'
+      : '<button id="releaseBtn" style="align-self: flex-start; font-size: 16px; letter-spacing: 0.03em; color: #1b1a17; background: transparent; border: 1.4px solid #1b1a17; border-radius: 2px; padding: 9px 24px; cursor: pointer; min-height: 44px;">paleisti</button>';
+
+    return '<div style="display: flex; flex-direction: column; gap: 30px; padding-top: 50px;">' +
+
+      '<header style="display: flex; flex-direction: column; gap: 4px;">' +
+        '<div style="font-size: 14px; letter-spacing: 0.04em; color: #8d897e;">' + esc(v.dateLine) + '</div>' +
+        '<h1 style="font-family: \'Caveat\', cursive; font-size: 56px; line-height: 0.96; font-weight: 600; margin: 4px 0 0; letter-spacing: 0.01em;">' + esc(v.greeting) + '</h1>' +
+        '<p style="font-family: \'Caveat\', cursive; font-size: 27px; line-height: 1.15; margin: 2px 0 0; color: #6f6c64;">Šią akimirką tu saugi.</p>' +
+      '</header>' +
+
+      '<section style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 6px;">' +
+        '<div style="position: relative; width: 234px; height: 234px; display: flex; align-items: center; justify-content: center;">' +
+          '<svg width="234" height="234" viewBox="0 0 234 234" style="position: absolute; inset: 0;"><circle cx="117" cy="117" r="114" fill="none" stroke="#1b1a17" stroke-width="1" opacity="0.12"></circle></svg>' +
+          '<div id="circleRef" style="width: 196px; height: 214px; transform: scale(0.5); will-change: transform; display: flex; align-items: center; justify-content: center;">' +
+            '<svg viewBox="0 0 100 112" width="184" height="206">' +
+              '<path d="M32 10 Q43 6 56 6 Q70 7 78 17 L85 40 Q86 55 80 68 L66 89 Q56 94 45 93 Q34 91 27 84 Q18 73 16 59 L18 35 Q20 22 32 10 Z" fill="#ffffff" stroke="#1b1a17" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path>' +
+              '<path d="M28 33 Q37 31 46 32.5" fill="none" stroke="#1b1a17" stroke-width="1.1" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>' +
+              '<path d="M54 32.5 Q63 30.5 72 33" fill="none" stroke="#1b1a17" stroke-width="1.1" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>' +
+              '<circle cx="37.5" cy="45" r="7.6" fill="#ffffff" stroke="#1b1a17" stroke-width="1.5" vector-effect="non-scaling-stroke"></circle>' +
+              '<circle cx="63" cy="43.5" r="7.1" fill="#ffffff" stroke="#1b1a17" stroke-width="1.5" vector-effect="non-scaling-stroke"></circle>' +
+              '<circle cx="37.8" cy="47.4" r="1.8" fill="#1b1a17"></circle>' +
+              '<circle cx="63.2" cy="45.8" r="1.7" fill="#1b1a17"></circle>' +
+              '<path d="M50 51 C49 61 46 69 48.5 73 C50 75.2 54 74.5 56.5 71" fill="none" stroke="#1b1a17" stroke-width="1.3" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>' +
+              '<path d="M43 84 Q50 82.6 57 84" fill="none" stroke="#1b1a17" stroke-width="1.3" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>' +
+            '</svg>' +
+          '</div>' +
+        '</div>' +
+        '<div style="display: flex; align-items: baseline; gap: 12px; margin-top: 2px;">' +
+          '<span id="phaseRef" style="font-family: \'Caveat\', cursive; font-size: 38px; font-weight: 600; line-height: 1;">' + esc(state.phase) + '</span>' +
+          '<span id="countRef" style="font-family: \'Caveat\', cursive; font-size: 38px; font-weight: 500; line-height: 1; color: #6f6c64;">' + state.count + '</span>' +
+        '</div>' +
+        '<div style="font-size: 13.5px; letter-spacing: 0.04em; color: #a4a096;">' + esc(v.patternLabel) + '</div>' +
+        '<button id="playBtn" style="margin-top: 10px; font-size: 17px; letter-spacing: 0.03em; color: #1b1a17; background: transparent; border: 1.4px solid #1b1a17; border-radius: 2px; padding: 9px 30px; cursor: pointer; min-height: 46px;">' + esc(v.playLabel) + '</button>' +
+      '</section>' +
+
+      divider() +
+
+      '<section style="display: flex; flex-direction: column; gap: 10px;">' +
+        '<div style="font-size: 14px; letter-spacing: 0.03em; color: #8d897e;">šios dienos afirmacija</div>' +
+        '<p style="font-family: \'Caveat\', cursive; font-size: 39px; line-height: 1.12; font-weight: 500; margin: 0; text-wrap: pretty;">' + esc(v.affirmation) + '</p>' +
+        '<div style="font-size: 14.5px; color: #a4a096;">pakartok tris kartus, lėtai</div>' +
+      '</section>' +
+
+      divider() +
+
+      '<section style="display: flex; flex-direction: column; gap: 12px;">' +
+        '<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px;">' +
+          '<div style="font-size: 16px; color: #6f6c64;">' + esc(v.progressText) + '</div>' +
+          '<div style="font-family: \'Caveat\', cursive; font-size: 30px; font-weight: 600; line-height: 1;">' + v.progressPct + '</div>' +
+        '</div>' +
+        '<div style="height: 8px; border: 1.2px solid #1b1a17; border-radius: 2px; overflow: hidden; background: transparent;">' +
+          '<div style="height: 100%; background: #1b1a17; transition: width 0.5s ease; width: ' + v.pct + '%;"></div>' +
+        '</div>' +
+      '</section>' +
+
+      groupsHTML +
+
+      divider() +
+
+      '<section style="display: flex; flex-direction: column; gap: 11px;">' +
+        '<div style="font-size: 14px; letter-spacing: 0.03em; color: #8d897e;">dienos refleksija · paleisk</div>' +
+        '<p style="font-family: \'Caveat\', cursive; font-size: 30px; line-height: 1.12; margin: 0; text-wrap: pretty;">' + esc(v.reflectionPrompt) + '</p>' +
+        '<textarea id="reflRef" placeholder="parašyk čia ir paleisk…" style="width: 100%; min-height: 92px; resize: none; border: 1.2px solid #1b1a17; border-radius: 2px; background: #ffffff; padding: 13px; font-size: 17px; line-height: 1.45; color: #1b1a17; outline: none;">' + esc(v.reflDefault) + '</textarea>' +
+        reflFeedback +
+      '</section>' +
+
+      '<footer style="display: flex; flex-direction: column; gap: 10px; padding-top: 6px; align-items: center;">' +
+        '<svg width="64" height="16" viewBox="0 0 64 16" fill="none"><path d="M2 9 C12 1 18 1 26 8 C33 14 40 14 48 7 C54 2 58 3 62 8" stroke="#1b1a17" stroke-width="1" opacity="0.35" stroke-linecap="round"></path></svg>' +
+        '<p style="font-family: \'Caveat\', cursive; font-size: 26px; line-height: 1.14; margin: 0; text-align: center; text-wrap: pretty;">Ne saugumas po pergalės. Saugumas kaip sąlyga, kuri leidžia pergalę pasiekti.</p>' +
+      '</footer>' +
+    '</div>';
+  }
+
+  function weekHTML(v) {
+    var rows = v.weekDays.map(function (d) {
+      var dots = d.dots.map(function (dot) {
+        return '<span style="width: 13px; height: 13px; border: 1.3px solid #1b1a17; border-radius: 50%; background: ' + dot.color + ';"></span>';
+      }).join('');
+      return '<div style="display: flex; align-items: center; gap: 14px; background: ' + d.bg + '; border-bottom: 1px solid rgba(27,26,23,0.1); padding: 13px 6px;">' +
+          '<div style="flex: none; width: 46px; display: flex; flex-direction: column; gap: 0;">' +
+            '<span style="font-size: 19px; color: ' + d.nameColor + ';">' + esc(d.name) + '</span>' +
+            '<span style="font-size: 12px; color: #b0aca2;">' + esc(d.date) + '</span>' +
+          '</div>' +
+          '<div style="flex: 1; display: flex; gap: 6px;">' + dots + '</div>' +
+          '<div style="flex: none; font-size: 14px; color: ' + d.countColor + '; min-width: 30px; text-align: right;">' + esc(d.countLabel) + '</div>' +
+        '</div>';
+    }).join('');
+
+    return '<div style="display: flex; flex-direction: column; gap: 28px; padding-top: 50px;">' +
+      '<header style="display: flex; flex-direction: column; gap: 3px;">' +
+        '<div style="font-size: 14px; letter-spacing: 0.04em; color: #8d897e;">' + esc(v.weekRange) + '</div>' +
+        '<h1 style="font-family: \'Caveat\', cursive; font-size: 50px; line-height: 0.98; font-weight: 600; margin: 2px 0 0;">Savaitės žemėlapis</h1>' +
+        '<p style="font-family: \'Caveat\', cursive; font-size: 25px; line-height: 1.15; margin: 2px 0 0; color: #6f6c64;">Kasdien po vieną signalą. Iš to gimsta visa kita.</p>' +
+      '</header>' +
+      divider() +
+      '<section style="display: flex; flex-direction: column; gap: 8px;">' +
+        '<div style="font-size: 14px; letter-spacing: 0.03em; color: #8d897e;">šios savaitės kryptis</div>' +
+        '<p style="font-family: \'Caveat\', cursive; font-size: 32px; line-height: 1.12; margin: 0; text-wrap: pretty;">' + esc(v.weekIntention) + '</p>' +
+      '</section>' +
+      '<section style="display: flex; gap: 26px;">' +
+        '<div style="display: flex; flex-direction: column; gap: 0;">' +
+          '<div style="font-family: \'Caveat\', cursive; font-size: 46px; font-weight: 600; line-height: 1;">' + v.weekTotal + '</div>' +
+          '<div style="font-size: 13.5px; color: #8d897e;">signalų šią savaitę</div>' +
+        '</div>' +
+        '<div style="width: 1px; background: rgba(27,26,23,0.16);"></div>' +
+        '<div style="display: flex; flex-direction: column; gap: 0;">' +
+          '<div style="font-family: \'Caveat\', cursive; font-size: 46px; font-weight: 600; line-height: 1;">' + v.streakDays + '</div>' +
+          '<div style="font-size: 13.5px; color: #8d897e;">dienų iš eilės</div>' +
+        '</div>' +
+      '</section>' +
+      divider() +
+      '<section style="display: flex; flex-direction: column; gap: 0;">' + rows + '</section>' +
+      '<footer style="padding-top: 2px;"><p style="font-family: \'Caveat\', cursive; font-size: 27px; line-height: 1.14; margin: 0; text-wrap: pretty;">' + esc(v.weekClosing) + '</p></footer>' +
+    '</div>';
+  }
+
+  function divider() { return '<div style="height: 1px; background: rgba(27,26,23,0.13);"></div>'; }
+
+  function render() {
+    var v = compute();
+    var scroll = document.getElementById('scroll');
+    scroll.innerHTML = state.tab === 'today' ? todayHTML(v) : weekHTML(v);
+
+    // nav spalvos
+    var todayColor = state.tab === 'today' ? '#1b1a17' : '#c0bcb2';
+    var weekColor = state.tab === 'week' ? '#1b1a17' : '#c0bcb2';
+    setColors('navTodayStroke', 'stroke', todayColor);
+    setColors('navWeekStroke', 'stroke', weekColor);
+    var tt = document.querySelector('.navTodayText'); if (tt) tt.style.color = todayColor;
+    var wt = document.querySelector('.navWeekText'); if (wt) wt.style.color = weekColor;
+
+    // event handleriai (tik today vaizdui)
+    if (state.tab === 'today') {
+      var pb = document.getElementById('playBtn');
+      if (pb) pb.addEventListener('click', function () { state.playing ? stop() : start(); });
+      var sigs = scroll.querySelectorAll('[data-sig]');
+      Array.prototype.forEach.call(sigs, function (b) {
+        b.addEventListener('click', function () { toggleSig(b.getAttribute('data-sig')); });
+      });
+      var ta = document.getElementById('reflRef');
+      if (ta) ta.addEventListener('input', function () { onReflInput(ta.value); });
+      var rb = document.getElementById('releaseBtn');
+      if (rb) rb.addEventListener('click', release);
+    }
+  }
+
+  function setColors(cls, attr, color) {
+    var els = document.querySelectorAll('.' + cls);
+    Array.prototype.forEach.call(els, function (e) { e.setAttribute(attr, color); });
+  }
+
+  // ---- init ----
+  document.getElementById('navToday').addEventListener('click', function () {
+    state.tab = 'today'; render();
+  });
+  document.getElementById('navWeek').addEventListener('click', function () {
+    state.tab = 'week'; render();
+  });
+
+  render();
+  if (PROPS.autoBreath !== false) start();
+
+  // service worker (offline, kai talpinama serveryje)
+  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+})();
+</script>
+</body>
+</html>

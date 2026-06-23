@@ -1,0 +1,15 @@
+{
+  "name": "Sargybinis ir savaitgalis",
+  "short_name": "Ryto inkaras",
+  "description": "Ramus rytas: kvėpavimas, afirmacija, dienos signalai ir refleksija.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#e7e3da",
+  "theme_color": "#e7e3da",
+  "icons": [
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
